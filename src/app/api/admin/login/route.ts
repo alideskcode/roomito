@@ -5,18 +5,22 @@ import {
   createAdminSession,
   validAdminCredentials,
   authConfigurationReady,
+  logAuthError,
 } from "@/lib/security";
-import { errorResponse, jsonObject, requireDatabase } from "@/lib/http";
+import { errorResponse, jsonObject, requireDatabase, requireSameOrigin } from "@/lib/http";
 import { text } from "@/lib/validation";
 
 export async function POST(request: Request) {
+  const invalidOrigin = requireSameOrigin(request);
+  if (invalidOrigin) return invalidOrigin;
+  try {
   const unavailable = requireDatabase();
   if (unavailable) return unavailable;
   const body: unknown = await request.json().catch(() => null);
   if (!jsonObject(body)) return errorResponse("Enter your admin email and password.");
   if (text(typeof body.website === "string" ? body.website : null, 200)) return NextResponse.json({ ok: true });
   const email = text(typeof body.email === "string" ? body.email : null, 254);
-  const password = text(typeof body.password === "string" ? body.password : null, 128);
+  const password = typeof body.password === "string" && body.password.length <= 256 ? body.password : "";
   if (!authConfigurationReady() || !process.env.RENTROOMS_ADMIN_EMAIL || !process.env.RENTROOMS_ADMIN_PASSWORD) {
     return errorResponse("Admin login is not configured. Set RENTROOMS_ADMIN_EMAIL, RENTROOMS_ADMIN_PASSWORD, and RENTROOMS_SESSION_SECRET.", 503);
   }
@@ -26,5 +30,9 @@ export async function POST(request: Request) {
   if (!validAdminCredentials(email, password)) return errorResponse("The email or password doesn't match.", 401);
   await createAdminSession();
   await clearIdentityRateLimit("admin-login", email);
-  return NextResponse.json({ ok: true, redirectTo: "/admin" });
+  return NextResponse.json({ ok: true, redirectTo: "/admin" }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    logAuthError("Admin login failed", error);
+    return errorResponse("Admin sign in is temporarily unavailable. Please try again.", 503);
+  }
 }

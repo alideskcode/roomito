@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/security";
 
 export function errorResponse(message: string, status = 400) {
-  return NextResponse.json({ error: message }, { status });
+  return NextResponse.json(
+    { error: message },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export function requireDatabase() {
@@ -11,12 +14,51 @@ export function requireDatabase() {
     : errorResponse("This action requires the Supabase Postgres connection string in DATABASE_URL.", 503);
 }
 
-export function publicOrigin(request: Request): string {
-  const requestUrl = new URL(request.url);
-  if (["localhost", "127.0.0.1", "::1"].includes(requestUrl.hostname)) return requestUrl.origin;
-  return process.env.NEXT_PUBLIC_SITE_URL
-    ? new URL(process.env.NEXT_PUBLIC_SITE_URL).origin
-    : requestUrl.origin;
+export function configuredSiteUrl(): URL | null {
+  const value = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(url.hostname)))
+    ) return null;
+    return new URL(url.origin);
+  } catch {
+    return null;
+  }
+}
+
+export function publicOrigin(): string | null {
+  return configuredSiteUrl()?.origin ?? null;
+}
+
+export function requireSameOrigin(request: Request) {
+  const originHeader = request.headers.get("origin");
+  if (!originHeader) return errorResponse("We couldn't verify this request. Reload the page and try again.", 403);
+  let origin: string;
+  try {
+    origin = new URL(originHeader).origin;
+  } catch {
+    return errorResponse("We couldn't verify this request. Reload the page and try again.", 403);
+  }
+
+  const allowedOrigins = new Set([new URL(request.url).origin]);
+  const siteUrl = configuredSiteUrl();
+  if (siteUrl) {
+    allowedOrigins.add(siteUrl.origin);
+    const hostname = siteUrl.hostname.replace(/^www\./, "");
+    if (hostname === "roomito.in") {
+      allowedOrigins.add(`https://roomito.in`);
+      allowedOrigins.add(`https://www.roomito.in`);
+    }
+  }
+  return allowedOrigins.has(origin)
+    ? null
+    : errorResponse("We couldn't verify this request. Reload the page and try again.", 403);
 }
 
 export async function requireAdmin() {

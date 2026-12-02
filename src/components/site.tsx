@@ -2,11 +2,40 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { ArrowRight, AtSign, Heart, MessageCircle, Phone } from "lucide-react";
 import { BROKER_TEL, BROKER_WHATSAPP, INSTAGRAM_URL } from "@/lib/constants";
 import type { PublicRoom } from "@/lib/rooms";
-import { useRouter } from "next/navigation";
+
+const SAVED_ROOMS_KEY = "roomito:saved-rooms";
+const SAVED_ROOMS_EVENT = "roomito:saved-rooms-change";
+
+function readSavedRoomIds(): string[] {
+  const value = window.localStorage.getItem(SAVED_ROOMS_KEY);
+  if (!value) return [];
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed) || !parsed.every((id: unknown) => typeof id === "string")) {
+    throw new Error("Saved rooms could not be read in this browser.");
+  }
+  return parsed.filter((id): id is string => typeof id === "string");
+}
+
+function isRoomSaved(roomId: string): boolean {
+  try {
+    return readSavedRoomIds().includes(roomId);
+  } catch {
+    return false;
+  }
+}
+
+function subscribeToSavedRooms(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(SAVED_ROOMS_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(SAVED_ROOMS_EVENT, onChange);
+  };
+}
 
 export function Footer() {
   return (
@@ -37,36 +66,22 @@ export function FloatingWhatsApp() {
   return <a className="floating-whatsapp" href={BROKER_WHATSAPP} target="_blank" rel="noreferrer" aria-label="Chat with Rent Rooms Dehradun on WhatsApp"><MessageCircle size={23} /><span>Chat with us</span></a>;
 }
 
-export function RoomCard({ room, initialSaved = false }: { room: PublicRoom; initialSaved?: boolean }) {
-  const router = useRouter();
-  const [saved, setSaved] = useState(initialSaved);
-  const [busy, setBusy] = useState(false);
+export function RoomCard({ room }: { room: PublicRoom }) {
   const [error, setError] = useState("");
+  const getSavedSnapshot = useCallback(() => isRoomSaved(room.id), [room.id]);
+  const saved = useSyncExternalStore(subscribeToSavedRooms, getSavedSnapshot, () => false);
 
-  async function toggleSave() {
-    if (busy) return;
+  function toggleSave() {
     setError("");
-    setBusy(true);
     try {
-      const sessionResponse = await fetch("/api/auth/me");
-      if (!sessionResponse.ok) throw new Error("We couldn't check your sign-in. Please try again.");
-      const session = await sessionResponse.json();
-      if (!session.user) {
-        router.push(`/login?next=${encodeURIComponent(window.location.pathname)}`);
-        return;
-      }
-      const response = await fetch("/api/saved-rooms", {
-        method: saved ? "DELETE" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomId: room.id }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Couldn't update saved rooms.");
-      setSaved(!saved);
+      const currentIds = readSavedRoomIds();
+      const nextIds = currentIds.includes(room.id)
+        ? currentIds.filter((id) => id !== room.id)
+        : [...new Set([...currentIds, room.id])];
+      window.localStorage.setItem(SAVED_ROOMS_KEY, JSON.stringify(nextIds));
+      window.dispatchEvent(new Event(SAVED_ROOMS_EVENT));
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : "Couldn't update saved rooms.");
-    } finally {
-      setBusy(false);
+      setError(issue instanceof Error ? issue.message : "Couldn't save this room in your browser.");
     }
   }
 
@@ -77,7 +92,7 @@ export function RoomCard({ room, initialSaved = false }: { room: PublicRoom; ini
           {room.images?.[0] ? <Image src={`/api/images/${room.images[0]}`} alt={`${room.area} room`} fill sizes="(max-width: 700px) 90vw, (max-width: 1100px) 45vw, 30vw" unoptimized /> : <div className="photo-placeholder"><span>Room photo</span></div>}
         </Link>
         <span className={`availability ${room.is_available ? "available" : "booked"}`}>{room.is_available ? "Available" : "Booked"}</span>
-        <button className={`save-button ${saved ? "saved" : ""}`} onClick={toggleSave} disabled={busy} aria-label={saved ? "Remove from saved rooms" : "Save room"}>
+        <button className={`save-button ${saved ? "saved" : ""}`} onClick={toggleSave} aria-label={saved ? "Remove from saved rooms" : "Save room"}>
           <Heart size={18} fill={saved ? "currentColor" : "none"} />
         </button>
       </div>

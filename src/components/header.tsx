@@ -1,24 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { HeaderNav } from "@/components/header-nav";
-import { currentUser, isAdmin } from "@/lib/security";
 
-export async function Header() {
-  let user = null;
-  let admin = false;
-  try {
-    [user, admin] = await Promise.all([currentUser(), isAdmin()]);
-  } catch (error) {
-    console.error("Could not read the current header session:", error);
-  }
-
+export function Header() {
   return (
     <header className="site-header">
       <div className="container header-inner">
         <Link href="/" className="brand">
           <Image className="brand-logo" src="/r.png" alt="Roomito" width={622} height={323} priority />
         </Link>
-        <HeaderNav userName={user?.name ?? null} isAdmin={admin} />
+        <HeaderNav />
       </div>
     </header>
   );

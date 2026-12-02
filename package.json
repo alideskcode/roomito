@@ -11,8 +11,6 @@
   },
   "dependencies": {
     "@vercel/blob": "^2.4.0",
-    "bcryptjs": "^3.0.3",
-    "google-auth-library": "^11.3.4",
     "lucide-react": "^1.73.0",
     "next": "16.4.6",
     "pg": "^8.23.1",

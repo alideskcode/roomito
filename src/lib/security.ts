@@ -1,10 +1,9 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { query } from "@/lib/db";
 
-const USER_COOKIE = "rrd_session";
 const ADMIN_COOKIE = "rrd_admin";
-const SESSION_DAYS = 14;
+const ROOMITO_COOKIE_DOMAIN = ".roomito.in";
 
 function secret(): string | undefined {
   const value = process.env.RENTROOMS_SESSION_SECRET;
@@ -15,12 +14,20 @@ export function authConfigurationReady(): boolean {
   return Boolean(secret());
 }
 
-export function hashPassword(password: string): Promise<string> {
-  return import("bcryptjs").then(({ hash }) => hash(password, 12));
-}
-
-export function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return import("bcryptjs").then(({ compare }) => compare(password, hash));
+export async function authCookieOptions() {
+  const requestHeaders = await headers();
+  const forwardedHost = requestHeaders.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = (forwardedHost || requestHeaders.get("host") || "").split(":")[0].toLowerCase();
+  const domain = process.env.NODE_ENV === "production" && ["roomito.in", "www.roomito.in"].includes(host)
+    ? ROOMITO_COOKIE_DOMAIN
+    : undefined;
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    ...(domain ? { domain } : {}),
+  };
 }
 
 export async function checkRateLimit(action: string, limit = 8): Promise<boolean> {
@@ -73,60 +80,6 @@ export async function clearIdentityRateLimit(action: string, identity: string): 
   await query("DELETE FROM rate_limits WHERE key = $1", [identityKey]);
 }
 
-export async function createUserSession(userId: string): Promise<void> {
-  const signingSecret = secret();
-  if (!signingSecret) throw new Error("Authentication is not configured. Set RENTROOMS_SESSION_SECRET.");
-  const token = randomBytes(32).toString("base64url");
-  const tokenHash = createHash("sha256").update(token).digest("hex");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
-  await query("INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", [
-    tokenHash,
-    userId,
-    expiresAt,
-  ]);
-  (await cookies()).set(USER_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    expires: expiresAt,
-  });
-}
-
-export type CurrentUser = {
-  id: string;
-  name: string;
-  mobile: string;
-  email: string;
-  role: "renter" | "owner" | "both";
-  is_blocked: boolean;
-};
-
-export async function currentUser(): Promise<CurrentUser | null> {
-  const token = (await cookies()).get(USER_COOKIE)?.value;
-  if (!token) return null;
-  const tokenHash = createHash("sha256").update(token).digest("hex");
-  const result = await query<CurrentUser>(
-    `SELECT u.id, u.name, u.mobile, u.email, u.role, u.is_blocked
-     FROM user_sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
-    [tokenHash],
-  );
-  const user = result.rows[0] ?? null;
-  return user?.is_blocked ? null : user;
-}
-
-export async function clearUserSession(): Promise<void> {
-  const jar = await cookies();
-  const token = jar.get(USER_COOKIE)?.value;
-  jar.delete(USER_COOKIE);
-  if (token) {
-    await query("DELETE FROM user_sessions WHERE token_hash = $1", [
-      createHash("sha256").update(token).digest("hex"),
-    ]);
-  }
-}
-
 function signature(payload: string): string {
   const signingSecret = secret();
   if (!signingSecret) throw new Error("Admin login is not configured. Set RENTROOMS_SESSION_SECRET.");
@@ -138,10 +91,8 @@ export async function createAdminSession(): Promise<void> {
     "base64url",
   );
   (await cookies()).set(ADMIN_COOKIE, `${payload}.${signature(payload)}`, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    ...(await authCookieOptions()),
     sameSite: "strict",
-    path: "/",
     maxAge: 8 * 3600,
   });
 }
@@ -170,7 +121,7 @@ export async function isAdmin(): Promise<boolean> {
 }
 
 export async function clearAdminSession(): Promise<void> {
-  (await cookies()).delete(ADMIN_COOKIE);
+  (await cookies()).set(ADMIN_COOKIE, "", { ...(await authCookieOptions()), sameSite: "strict", maxAge: 0 });
 }
 
 export function validAdminCredentials(email: string, password: string): boolean {
@@ -185,4 +136,17 @@ export function validAdminCredentials(email: string, password: string): boolean 
     submittedPassword.length === expectedPassword.length &&
     timingSafeEqual(submittedEmail, expectedEmail) &&
     timingSafeEqual(submittedPassword, expectedPassword);
+}
+
+export function logAuthError(context: string, error: unknown): void {
+  const details: { name: string; code?: string } = {
+    name: error instanceof Error ? error.name : "UnknownError",
+  };
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+  ) details.code = error.code;
+  console.error(context, details);
 }

@@ -14,10 +14,6 @@ export function titleCaseArea(value: string): string {
     });
 }
 
-export function passwordValue(value: FormDataEntryValue | null): string {
-  return typeof value === "string" ? value : "";
-}
-
 export function digits(value: string, length = 10): boolean {
   return new RegExp(`^\\d{${length}}$`).test(value);
 }
@@ -26,14 +22,6 @@ export function safeInteger(value: string, minimum = 0): number | null {
   if (!/^\d+$/.test(value)) return null;
   const number = Number(value);
   return Number.isSafeInteger(number) && number >= minimum ? number : null;
-}
-
-export function validEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254;
-}
-
-export function validPassword(value: string): boolean {
-  return value.length >= 10 && value.length <= 72 && Buffer.byteLength(value, "utf8") <= 72;
 }
 
 export function validDate(value: string): boolean {

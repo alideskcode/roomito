@@ -4,7 +4,7 @@ export const metadata: Metadata = { title: "Frequently asked questions" };
 const faqs = [
   ["Where do you list rooms?", "Our listings focus on Dehradun, especially near Graphic Era University, Turner Road and ISBT."],
   ["What is the brokerage?", "Brokerage is 50% of one month's rent. We are a room broking service; please confirm the terms with the broker before proceeding."],
-  ["Can I browse without signing in?", "Yes. Browsing room listings is public. Sign in only when you want to save rooms or view your dashboard."],
+  ["Can I browse and save rooms without signing in?", "Yes. Browsing and saving rooms are available without an account. Saved rooms stay in your browser."],
   ["How do I list my room?", "Submit the room details and optional photos using the List your room form. Our team reviews submissions before anything appears publicly."],
   ["Will my address or number be public?", "No. Owner names, owner mobile numbers and exact addresses are kept private. Public listings show only the Rent Rooms Dehradun broker contact."],
   ["Are room photos reviewed before publishing?", "Yes. Photos from pending submissions are restricted to the admin panel and are shown on the public listing only after approval."],

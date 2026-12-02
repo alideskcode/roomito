@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { currentUser, checkRateLimit } from "@/lib/security";
+import { checkRateLimit } from "@/lib/security";
 import { query } from "@/lib/db";
 import { errorResponse, requireDatabase } from "@/lib/http";
 import { safeInteger, text, titleCaseArea, validDate, digits } from "@/lib/validation";
@@ -11,7 +11,6 @@ export async function POST(request: Request) {
   if (!(await checkRateLimit("renter-request", 4))) return errorResponse("Too many requests. Please try again later.", 429);
   const form = await request.formData();
   if (text(form.get("website"), 200)) return NextResponse.json({ ok: true });
-  const user = await currentUser();
   const name = text(form.get("name"), 100);
   const mobile = text(form.get("mobile"), 10);
   const lookingFor = text(form.get("lookingFor"), 40);
@@ -38,7 +37,7 @@ export async function POST(request: Request) {
     `INSERT INTO renter_requests
       (name, mobile, looking_for, room_type, preference, preferred_area, budget_min, budget_max, move_in_date, people, facilities, other_requirement, submitted_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
-    [name, mobile, lookingFor, roomType, preference, area, min, max, moveIn, people, facilities, other, user?.id ?? null],
+    [name, mobile, lookingFor, roomType, preference, area, min, max, moveIn, people, facilities, other, null],
   );
   const message = [
     "Hello, I am looking for a room. 🔍",

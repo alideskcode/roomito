@@ -1,11 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Check, ImagePlus } from "lucide-react";
 import { FACILITIES, ROOM_TYPES } from "@/lib/constants";
-import type { CurrentUser } from "@/lib/security";
 import { useRouter } from "next/navigation";
 
 type Notice = { message: string; error: boolean };
@@ -113,61 +111,7 @@ function SubmitMessage({ notice }: { notice: Notice | null }) {
   return <p className={notice.error ? "form-error" : "form-success"} role={notice.error ? "alert" : "status"}>{notice.error ? null : <Check size={17} />}{notice.message}</p>;
 }
 
-export function SignupForm() {
-  const { notice, busy, submit } = useSubmit("/api/auth/signup", "/dashboard");
-  return (
-    <form className="form-stack" onSubmit={submit}>
-      <label>Full name<input name="name" autoComplete="name" required maxLength={100} /></label>
-      <label>Mobile number<input name="mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} required placeholder="10-digit number" /></label>
-      <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-      <label>Password<input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={72} required /><small>Use 10–72 characters.</small></label>
-      <label>I am a<select name="role" defaultValue="renter"><option value="renter">Renter</option><option value="owner">Owner</option><option value="both">Both</option></select></label>
-      <input className="honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-      <button className="button button-orange button-full" disabled={busy}>{busy ? "Creating account…" : "Create account"} <ArrowRight size={17} /></button>
-      <SubmitMessage notice={notice} />
-      <p className="form-footnote">Already have an account? <Link href="/login">Log in</Link></p>
-    </form>
-  );
-}
-
-export function LoginForm() {
-  const { notice, busy, submit } = useSubmit("/api/auth/login");
-  return (
-    <form className="form-stack" onSubmit={submit}>
-      <label>Email or mobile number<input name="identifier" autoComplete="username" required /></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
-      <input className="honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-      <div className="form-row"><Link href="/forgot-password">Forgot password?</Link></div>
-      <button className="button button-orange button-full" disabled={busy}>{busy ? "Signing in…" : "Log in"} <ArrowRight size={17} /></button>
-      <SubmitMessage notice={notice} />
-      <p className="form-footnote">New to Rent Rooms? <Link href="/signup">Create an account</Link></p>
-    </form>
-  );
-}
-
-export function ForgotPasswordForm() {
-  const { notice, busy, submit } = useSubmit("/api/auth/forgot-password");
-  return <form className="form-stack" onSubmit={submit}>
-    <label>Email address<input name="email" type="email" required autoComplete="email" /></label>
-    <input className="honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-    <button className="button button-orange button-full" disabled={busy}>{busy ? "Sending…" : "Send reset link"} <ArrowRight size={17} /></button>
-    <SubmitMessage notice={notice} />
-    <p className="form-footnote"><Link href="/login">Back to login</Link></p>
-  </form>;
-}
-
-export function ResetPasswordForm({ token }: { token: string }) {
-  const { notice, busy, submit } = useSubmit("/api/auth/reset-password", "/login");
-  return <form className="form-stack" onSubmit={submit}>
-    <input type="hidden" name="token" value={token} />
-    <input className="honeypot" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-    <label>New password<input name="password" type="password" minLength={10} maxLength={72} required autoComplete="new-password" /><small>Use 10–72 characters.</small></label>
-    <button className="button button-orange button-full" disabled={busy}>{busy ? "Updating…" : "Reset password"} <ArrowRight size={17} /></button>
-    <SubmitMessage notice={notice} />
-  </form>;
-}
-
-export function OwnerForm({ user }: { user: CurrentUser }) {
+export function OwnerForm() {
   const [previews, setPreviews] = useState<string[]>([]);
   const [buildingPreview, setBuildingPreview] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -180,8 +124,8 @@ export function OwnerForm({ user }: { user: CurrentUser }) {
 
   return <form className="form-stack" onSubmit={onSubmit}>
     <div className="form-grid two">
-      <label>Owner name<input name="name" defaultValue={user.name} required maxLength={100} /></label>
-      <label>Mobile number<input name="mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} defaultValue={user.mobile} required /></label>
+      <label>Owner name<input name="name" required maxLength={100} /></label>
+      <label>Mobile number<input name="mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} required /></label>
     </div>
     <div className="form-grid two">
       <label>Area<input name="area" placeholder="Type your area" required maxLength={100} /></label>
@@ -210,7 +154,7 @@ export function OwnerForm({ user }: { user: CurrentUser }) {
   </form>;
 }
 
-export function RequirementForm({ user }: { user: CurrentUser | null }) {
+export function RequirementForm() {
   const [whatsapp, setWhatsapp] = useState("");
   const { notice, busy, submit } = useSubmit("/api/requirements", undefined, (data) => setWhatsapp(data.whatsapp || ""));
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -218,8 +162,7 @@ export function RequirementForm({ user }: { user: CurrentUser | null }) {
     void submit(event);
   }
   return <form className="form-stack" onSubmit={onSubmit}>
-    {!user && <p className="form-tip">You can send a request without an account. <Link href="/login">Log in</Link> to prefill your details and track it.</p>}
-    <div className="form-grid two"><label>Name<input name="name" defaultValue={user?.name || ""} required maxLength={100} /></label><label>Mobile number<input name="mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} defaultValue={user?.mobile || ""} required /></label></div>
+    <div className="form-grid two"><label>Name<input name="name" required maxLength={100} /></label><label>Mobile number<input name="mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} required /></label></div>
     <div className="form-grid two"><label>Room for<select name="lookingFor" defaultValue="Boys"><option>Boys</option><option>Girls</option><option>Family</option><option>Working Professional</option></select></label><label>Room type<select name="roomType">{ROOM_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label></div>
     <div className="form-grid two"><label>Independent preference<select name="preference"><option>Independent</option><option>Non-Independent</option><option>No preference</option></select></label><label>Preferred area<input name="area" placeholder="Type an area" required maxLength={100} /></label></div>
     <div className="form-grid two"><label>Minimum budget (₹)<input name="budgetMin" type="number" min="0" defaultValue="0" required /></label><label>Maximum budget (₹)<input name="budgetMax" type="number" min="0" required /></label></div>
@@ -231,31 +174,4 @@ export function RequirementForm({ user }: { user: CurrentUser | null }) {
     <SubmitMessage notice={notice} />
     {whatsapp && <a className="button button-green button-full" href={whatsapp} target="_blank" rel="noreferrer">Open WhatsApp</a>}
   </form>;
-}
-
-export function ProfileForms({ user }: { user: CurrentUser }) {
-  const [profileMessage, setProfileMessage] = useState("");
-  const [passwordMessage, setPasswordMessage] = useState("");
-  async function handle(event: FormEvent<HTMLFormElement>, endpoint: string, setMessage: (value: string) => void) {
-    event.preventDefault();
-    setMessage("");
-    try {
-      const response = await fetch(endpoint, { method: endpoint.endsWith("profile") ? "PATCH" : "POST", body: new FormData(event.currentTarget) });
-      const data = await response.json().catch(() => ({ error: response.statusText || "The service is temporarily unavailable." }));
-      if (!response.ok) throw new Error(data.error || "Something went wrong.");
-      setMessage(data.message || "Saved successfully.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Something went wrong.");
-    }
-  }
-  return <div className="profile-forms">
-    <section className="panel"><h2>Edit profile</h2><form className="form-stack compact-form" onSubmit={(event) => handle(event, "/api/auth/profile", setProfileMessage)}>
-      <label>Name<input name="name" defaultValue={user.name} required /></label><label>Mobile<input name="mobile" defaultValue={user.mobile} required pattern="[0-9]{10}" maxLength={10} /></label><label>Email<input name="email" type="email" defaultValue={user.email} required /></label>
-      <button className="button button-blue">Save profile</button>{profileMessage && <p className="form-feedback">{profileMessage}</p>}
-    </form></section>
-    <section className="panel"><h2>Change password</h2><form className="form-stack compact-form" onSubmit={(event) => handle(event, "/api/auth/change-password", setPasswordMessage)}>
-      <label>Current password<input name="currentPassword" type="password" required /></label><label>New password<input name="newPassword" type="password" minLength={10} maxLength={72} required /></label>
-      <button className="button button-blue">Update password</button>{passwordMessage && <p className="form-feedback">{passwordMessage}</p>}
-    </form></section>
-  </div>;
 }

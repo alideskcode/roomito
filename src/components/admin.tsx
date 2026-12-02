@@ -71,6 +71,7 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [logoutError, setLogoutError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,10 +107,17 @@ export function AdminDashboard() {
   }
 
   async function logout() {
-    const response = await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin" });
-    if (!response.ok) return;
-    router.replace("/");
-    router.refresh();
+    setLogoutError("");
+    try {
+      const response = await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "We couldn't complete logout. Please try again.");
+      router.replace("/");
+      router.refresh();
+    } catch (issue) {
+      setLogoutError(issue instanceof Error ? issue.message : "We couldn't complete logout. Please try again.");
+      router.refresh();
+    }
   }
 
   return <div className="admin-shell">
@@ -124,6 +132,7 @@ export function AdminDashboard() {
     </div>
     {message && <p className="admin-notice success"><Check size={16} /> {message}</p>}
     {error && <p className="admin-notice error"><X size={16} /> {error}</p>}
+    {logoutError && <p className="admin-notice error" role="alert"><X size={16} /> {logoutError}</p>}
     {loading ? <div className="empty-state">Loading records…</div> : items.length === 0 ? <div className="empty-state"><b>Nothing here yet</b><span>Try changing your search or filter.</span></div> : <div className="admin-list">{items.map((item) => {
       if (tab === "requests") return <RequestAdminCard key={item.id} item={item} act={act} />;
       if (tab === "users") return <UserAdminCard key={item.id} item={item} act={act} />;

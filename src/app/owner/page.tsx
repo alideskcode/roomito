@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { currentUser } from "@/lib/security";
 import { OwnerForm } from "@/components/forms";
 import { BROKER_PHONE } from "@/lib/constants";
 
@@ -8,7 +6,6 @@ export const metadata: Metadata = { title: "List your room" };
 export const dynamic = "force-dynamic";
 
 export default async function OwnerPage() {
-  const user = await currentUser();
   return (
     <main>
       <section className="page-intro">
@@ -21,22 +18,9 @@ export default async function OwnerPage() {
       <section className="form-page">
         <div className="container form-page-layout">
           <div className="form-page-main">
-            {user ? (
-              <>
-                <h2>Room details</h2>
-                <p>Required information is marked in the form. Photos are optional.</p>
-                <OwnerForm user={user} />
-              </>
-            ) : (
-              <div className="auth-card">
-                <h2>Sign in to list your room</h2>
-                <p>Only signed-in users can submit room listings.</p>
-                <div className="form-stack">
-                  <Link className="button button-orange button-full" href="/login">Log in</Link>
-                  <Link className="button button-light button-full" href="/signup">Create an account</Link>
-                </div>
-              </div>
-            )}
+            <h2>Room details</h2>
+            <p>Required information is marked in the form. Photos are optional.</p>
+            <OwnerForm />
           </div>
           <aside className="form-aside">
             <h3>Your details stay private</h3>

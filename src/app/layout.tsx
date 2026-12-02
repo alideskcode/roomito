@@ -6,7 +6,7 @@ import { Header } from "@/components/header";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://rentroomsdehradun.com"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://roomito.in"),
   title: {
     default: "Rent Rooms Dehradun | PGs & Rooms Near Graphic Era, ISBT",
     template: "%s | Rent Rooms Dehradun",

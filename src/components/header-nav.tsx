@@ -2,31 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, LogOut, Menu, X } from "lucide-react";
+import { ArrowRight, Menu, X } from "lucide-react";
 
-type Props = {
-  userName: string | null;
-  isAdmin: boolean;
-};
-
-export function HeaderNav({ userName, isAdmin }: Props) {
-  const router = useRouter();
+export function HeaderNav() {
   const [open, setOpen] = useState(false);
-
-  async function logout() {
-    const response = await fetch(isAdmin && !userName ? "/api/admin/logout" : "/api/auth/logout", {
-      method: "POST",
-      credentials: "same-origin",
-    });
-    if (!response.ok) return;
-    if (isAdmin && userName) {
-      const adminResponse = await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin" });
-      if (!adminResponse.ok) return;
-    }
-    router.replace("/");
-    router.refresh();
-  }
 
   return (
     <>
@@ -38,15 +17,6 @@ export function HeaderNav({ userName, isAdmin }: Props) {
         <Link href="/how-it-works" onClick={() => setOpen(false)}>How it works</Link>
         <Link href="/about" onClick={() => setOpen(false)}>About</Link>
         <Link href="/owner" className="nav-owner" onClick={() => setOpen(false)}>List your room <ArrowRight size={15} /></Link>
-        {userName || isAdmin ? (
-          <div className="nav-account">
-            <span className="nav-user-name" title={userName || "Admin"}>{userName ? `Hi, ${userName}` : "Admin"}</span>
-            <Link className="nav-login" href={isAdmin && !userName ? "/admin" : "/dashboard"} onClick={() => setOpen(false)}>Dashboard</Link>
-            <button type="button" className="nav-logout" onClick={() => void logout()}><LogOut size={14} /> Log out</button>
-          </div>
-        ) : (
-          <Link href="/login" className="nav-login" onClick={() => setOpen(false)}>Log in</Link>
-        )}
       </nav>
     </>
   );

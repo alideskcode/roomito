@@ -1,18 +1,21 @@
 import { del } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
-import { errorResponse, requireAdmin } from "@/lib/http";
+import { errorResponse, requireAdmin, withApiErrorLogging } from "@/lib/http";
 import { uploadRoomImage } from "@/lib/images";
+import { logRuntimeError } from "@/lib/errors";
+import { MAX_UPLOAD_IMAGE_BYTES, MAX_UPLOAD_IMAGES, MAX_UPLOAD_REQUEST_BYTES, MAX_UPLOAD_TOTAL_BYTES } from "@/lib/upload-limits";
 
 export const runtime = "nodejs";
 
-const MAX_IMAGES = 8;
-const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
-
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+async function addAdminRoomImages(request: Request, context: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;
 
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_REQUEST_BYTES) {
+    return errorResponse("The photos are too large to send. Remove some photos and try again.", 413);
+  }
   const { id } = await context.params;
   const form = await request.formData();
   const submitted = form.getAll("images");
@@ -20,9 +23,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!files.length || files.length !== submitted.length) {
     return errorResponse("Choose one or more valid image files.");
   }
-  if (files.length > MAX_IMAGES) return errorResponse(`Choose no more than ${MAX_IMAGES} photos at a time.`);
-  if (files.reduce((total, file) => total + file.size, 0) > MAX_TOTAL_BYTES) {
-    return errorResponse("The selected photos exceed the 4 MB total upload limit.");
+  if (files.length > MAX_UPLOAD_IMAGES) return errorResponse(`Choose no more than ${MAX_UPLOAD_IMAGES} photos at a time.`);
+  if (files.some((file) => !file.type.startsWith("image/"))) return errorResponse("Please upload image files only.");
+  if (files.some((file) => file.size >= MAX_UPLOAD_IMAGE_BYTES)) {
+    return errorResponse("Each photo must be smaller than 500 KB. Please choose smaller images.");
+  }
+  if (files.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_TOTAL_BYTES) {
+    return errorResponse("Photos exceed the 4 MB total upload limit. Remove some photos and try again.", 413);
   }
 
   const current = await query<{ status: string; image_count: number }>(
@@ -33,8 +40,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   );
   const room = current.rows[0];
   if (!room || !["Approved", "Booked"].includes(room.status)) return errorResponse("Approved room not found.", 404);
-  if (room.image_count + files.length > MAX_IMAGES) {
-    return errorResponse(`This room can have up to ${MAX_IMAGES} photos. It currently has ${room.image_count}.`);
+  if (room.image_count + files.length > MAX_UPLOAD_IMAGES) {
+    return errorResponse(`This room can have up to ${MAX_UPLOAD_IMAGES} photos. It currently has ${room.image_count}.`);
   }
 
   const uploaded: { url: string; position: number }[] = [];
@@ -59,8 +66,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         [id],
       );
       const imageCount = count.rows[0].image_count;
-      if (imageCount + uploaded.length > MAX_IMAGES) {
-        throw new Error(`This room can have up to ${MAX_IMAGES} photos. It currently has ${imageCount}.`);
+      if (imageCount + uploaded.length > MAX_UPLOAD_IMAGES) {
+        throw new Error(`This room can have up to ${MAX_UPLOAD_IMAGES} photos. It currently has ${imageCount}.`);
       }
       for (const [index, image] of uploaded.entries()) {
         await client.query(
@@ -76,16 +83,22 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       try {
         await del(url, { token: process.env.BLOB_READ_WRITE_TOKEN });
       } catch (cleanupError) {
-        console.error("Could not clean up an incomplete room photo upload:", cleanupError);
+        logRuntimeError("Could not clean up an incomplete room photo upload", cleanupError);
       }
     }));
-    console.error("Could not add photos to room:", error);
+    logRuntimeError("Could not add photos to room", error);
     if (error instanceof Error && error.message === "Approved room not found.") {
       return errorResponse(error.message, 404);
     }
     if (error instanceof Error && error.message.startsWith("This room can have up to")) {
       return errorResponse(error.message, 409);
     }
-    return errorResponse(error instanceof Error ? error.message : "Photos could not be uploaded. Please try again.", 500);
+    return errorResponse("Photos could not be uploaded. Please try again.", 500);
   }
 }
+
+export const POST = withApiErrorLogging(
+  "Could not add photos to admin room",
+  "Photos could not be uploaded. Please try again.",
+  addAdminRoomImages,
+);

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/security";
 import { query } from "@/lib/db";
-import { errorResponse, requireDatabase } from "@/lib/http";
+import { errorResponse, requireDatabase, withApiErrorLogging } from "@/lib/http";
 import { safeInteger, text, titleCaseArea, validDate, digits } from "@/lib/validation";
 import { FACILITIES } from "@/lib/constants";
 
-export async function POST(request: Request) {
+async function handleRequirementSubmission(request: Request) {
   const unavailable = requireDatabase();
   if (unavailable) return unavailable;
   if (!(await checkRateLimit("renter-request", 4))) return errorResponse("Too many requests. Please try again later.", 429);
@@ -59,3 +59,9 @@ export async function POST(request: Request) {
     whatsapp: `https://wa.me/919837274296?text=${encodeURIComponent(message)}`,
   });
 }
+
+export const POST = withApiErrorLogging(
+  "Requirement submission failed",
+  "Your request could not be submitted right now. Please try again.",
+  handleRequirementSubmission,
+);

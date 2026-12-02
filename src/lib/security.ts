@@ -137,16 +137,3 @@ export function validAdminCredentials(email: string, password: string): boolean 
     timingSafeEqual(submittedEmail, expectedEmail) &&
     timingSafeEqual(submittedPassword, expectedPassword);
 }
-
-export function logAuthError(context: string, error: unknown): void {
-  const details: { name: string; code?: string } = {
-    name: error instanceof Error ? error.name : "UnknownError",
-  };
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string"
-  ) details.code = error.code;
-  console.error(context, details);
-}

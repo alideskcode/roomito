@@ -56,7 +56,7 @@ Customer room listings and renter requests can be submitted without an account. 
 - Visitors can submit room listings and renter requests without an account. Submissions are rate-limited and reviewed by the broker before listings are published.
 - Public listing queries return only approved/booked room fields; owner names, owner mobile numbers and exact addresses remain admin-only.
 - Photos are stored privately in Vercel Blob and served through an access-checked image route. Approved/booked listing photos are public through the app; pending/cancelled photos require admin access.
-- Room images are converted to WebP, resized to at most 1200 px and compressed below 300,000 bytes before upload.
+- Owner and admin photo uploads are resized in the browser to at most 1600 px, converted to JPEG below 500 KB per image, and limited to 4 MB of image data per request. The server stores them as WebP, resized to at most 1200 px and compressed below 300,000 bytes.
 - To add photos to an already-approved room, open the admin dashboard's Rooms tab and use Add room photos. Existing submissions are not uploaded automatically when Blob is configured later.
 - Saved rooms are stored locally in the visitor's browser.
 - The private admin area uses an HTTP-only session cookie. In production, it is secure, SameSite=Strict, scoped to `/`, and shared by `roomito.in` and `www.roomito.in`; preview deployments use host-only cookies.

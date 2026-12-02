@@ -5,6 +5,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Check, ImagePlus } from "lucide-react";
 import { FACILITIES, ROOM_TYPES } from "@/lib/constants";
 import { useRouter } from "next/navigation";
+import { logRuntimeError } from "@/lib/errors";
+import { compressImageUpload } from "@/lib/compress-image";
+import { MAX_UPLOAD_TOTAL_BYTES } from "@/lib/upload-limits";
 
 type Notice = { message: string; error: boolean };
 type PreparedForm = { data: FormData; warning: string };
@@ -26,13 +29,32 @@ function useSubmit(
       const form = event.currentTarget;
       const prepared = prepare ? await prepare(form) : { data: new FormData(form), warning: "" };
       const response = await fetch(endpoint, { method: "POST", body: prepared.data, credentials: "same-origin" });
-      const data = await response.json().catch(() => ({ error: response.statusText || "The service is temporarily unavailable. Please try again." }));
-      if (!response.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+      let data: SubmitResponse & { error?: string };
+      try {
+        data = await response.json();
+      } catch (issue) {
+        logRuntimeError(`Could not read form response from ${endpoint}`, issue);
+        const message = response.status === 413
+          ? "The photos are too large to send. Remove some photos and try again."
+          : "The service is temporarily unavailable. Please try again.";
+        setNotice({ message, error: true });
+        return;
+      }
+      if (!response.ok) {
+        setNotice({
+          message: response.status === 413
+            ? "The photos are too large to send. Remove some photos and try again."
+            : data.error || "Something went wrong. Please try again.",
+          error: true,
+        });
+        return;
+      }
       onSuccess?.(data);
-      if (data.whatsapp) {
+      const whatsappUrl = data.whatsapp;
+      if (whatsappUrl) {
         const warnings = [prepared.warning, data.warning].filter(Boolean).join(" ");
         setNotice({ message: warnings || "Thank you! Opening WhatsApp to send your details.", error: false });
-        setTimeout(() => { window.location.href = data.whatsapp; }, 1200);
+        setTimeout(() => { window.location.href = whatsappUrl; }, 1200);
       } else {
         setNotice({ message: data.message || "Done.", error: false });
         const destination = data.redirectTo || successPath;
@@ -42,42 +64,20 @@ function useSubmit(
         }
       }
     } catch (issue) {
-      setNotice({ message: issue instanceof Error ? issue.message : "Something went wrong. Please try again.", error: true });
+      logRuntimeError(`Form submission failed at ${endpoint}`, issue);
+      setNotice({
+        message: issue instanceof TypeError
+          ? "Network error. Check your connection and try again."
+          : issue instanceof Error
+            ? issue.message
+            : "Something went wrong. Please try again.",
+        error: true,
+      });
     } finally {
       setBusy(false);
     }
   }
   return { notice, busy, submit, setNotice };
-}
-
-async function compressUpload(file: File): Promise<File> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = new window.Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error("This photo could not be opened."));
-      image.src = objectUrl;
-    });
-    const scale = Math.min(1, 1200 / image.naturalWidth, 1200 / image.naturalHeight);
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Photo compression is unavailable in this browser.");
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-    for (const quality of [0.78, 0.66, 0.54, 0.42, 0.32]) {
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
-      if (blob && blob.size < 300_000) {
-        const name = file.name.replace(/\.[^.]+$/, "") || "room-photo";
-        return new File([blob], `${name}.webp`, { type: blob.type || "image/webp" });
-      }
-    }
-    throw new Error("This photo could not be compressed below 300 KB.");
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
 }
 
 async function prepareRoomImages(form: HTMLFormElement): Promise<PreparedForm> {
@@ -91,17 +91,24 @@ async function prepareRoomImages(form: HTMLFormElement): Promise<PreparedForm> {
   if (selectedRooms.length > 7) warnings.push("Only 7 room photos can be submitted.");
   for (const [index, file] of rooms.entries()) {
     try {
-      data.append("images", await compressUpload(file), file.name);
+      data.append("images", await compressImageUpload(file), file.name);
     } catch (error) {
+      logRuntimeError(`Could not prepare room photo ${index + 1}`, error);
       warnings.push(error instanceof Error ? error.message : `Room photo ${index + 1} could not be prepared.`);
     }
   }
   if (building) {
     try {
-      data.append("buildingPhoto", await compressUpload(building), building.name);
+      data.append("buildingPhoto", await compressImageUpload(building), building.name);
     } catch (error) {
+      logRuntimeError("Could not prepare building photo", error);
       warnings.push(error instanceof Error ? error.message : "The building photo could not be prepared.");
     }
+  }
+  const totalImageBytes = [...data.getAll("images"), ...data.getAll("buildingPhoto")]
+    .reduce((total, value) => total + (value instanceof File ? value.size : 0), 0);
+  if (totalImageBytes > MAX_UPLOAD_TOTAL_BYTES) {
+    throw new Error("Photos exceed the 4 MB total upload limit. Remove some photos and try again.");
   }
   return { data, warning: warnings.length ? `${warnings.join(" ")} Your listing will still be submitted without those photos.` : "" };
 }

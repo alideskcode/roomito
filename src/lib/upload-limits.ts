@@ -1,0 +1,4 @@
+export const MAX_UPLOAD_IMAGES = 8;
+export const MAX_UPLOAD_IMAGE_BYTES = 500_000;
+export const MAX_UPLOAD_TOTAL_BYTES = 4_000_000;
+export const MAX_UPLOAD_REQUEST_BYTES = 4_300_000;

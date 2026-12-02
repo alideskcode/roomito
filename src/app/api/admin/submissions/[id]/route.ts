@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { transaction, query } from "@/lib/db";
-import { requireAdmin, errorResponse, jsonObject } from "@/lib/http";
+import { errorResponse, jsonObject, readJsonOrNull, requireAdmin, withApiErrorLogging } from "@/lib/http";
 import { text } from "@/lib/validation";
+import { logRuntimeError } from "@/lib/errors";
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+async function updateRoomSubmission(request: Request, context: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;
   const { id } = await context.params;
-  const body: unknown = await request.json().catch(() => null);
+  const body = await readJsonOrNull(request);
   if (!jsonObject(body)) return errorResponse("Invalid submission update.");
   const action = body.action;
   if (action === "cancel") {
@@ -45,10 +46,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     });
     return NextResponse.json({ ok: true, roomCode });
   } catch (error) {
+    logRuntimeError("Could not approve room submission", error);
     if (error instanceof Error && error.message === "This submission is no longer pending.") {
       return errorResponse(error.message, 409);
     }
-    console.error("Could not approve room submission:", error);
     return errorResponse("We couldn't approve this room. Please try again.", 500);
   }
 }
+
+export const PATCH = withApiErrorLogging(
+  "Could not update room submission",
+  "The room submission could not be updated. Please try again.",
+  updateRoomSubmission,
+);

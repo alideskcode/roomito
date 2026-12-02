@@ -2,20 +2,47 @@ import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/security";
 import { query } from "@/lib/db";
 import { uploadRoomImage } from "@/lib/images";
-import { errorResponse, requireDatabase, requireSameOrigin } from "@/lib/http";
+import { errorResponse, requireDatabase, requireSameOrigin, withApiErrorLogging } from "@/lib/http";
 import { digits, safeInteger, text, titleCaseArea } from "@/lib/validation";
 import { FACILITIES } from "@/lib/constants";
+import { logRuntimeError } from "@/lib/errors";
+import { MAX_UPLOAD_IMAGE_BYTES, MAX_UPLOAD_IMAGES, MAX_UPLOAD_REQUEST_BYTES, MAX_UPLOAD_TOTAL_BYTES } from "@/lib/upload-limits";
 
 export const runtime = "nodejs";
 
-export async function POST(request: Request) {
+async function handleOwnerSubmission(request: Request) {
   const invalidOrigin = requireSameOrigin(request);
   if (invalidOrigin) return invalidOrigin;
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_REQUEST_BYTES) {
+    return errorResponse("The photos are too large to send. Remove some photos and try again.", 413);
+  }
   const unavailable = requireDatabase();
   if (unavailable) return unavailable;
   if (!(await checkRateLimit("owner-submission", 4))) return errorResponse("Too many submissions. Please try again later.", 429);
   const form = await request.formData();
   if (text(form.get("website"), 200)) return NextResponse.json({ ok: true });
+
+  const receivedFiles = [
+    ...form.getAll("images")
+      .filter((value): value is File => value instanceof File && value.size > 0)
+      .map((file) => ({ file, label: "Room photo" })),
+    ...form.getAll("buildingPhoto")
+      .filter((value): value is File => value instanceof File && value.size > 0)
+      .map((file) => ({ file, label: "PG building photo" })),
+  ];
+  if (receivedFiles.length > MAX_UPLOAD_IMAGES) {
+    return errorResponse(`Choose no more than ${MAX_UPLOAD_IMAGES} photos.`);
+  }
+  if (receivedFiles.some(({ file }) => !file.type.startsWith("image/"))) {
+    return errorResponse("Please upload image files only.");
+  }
+  if (receivedFiles.some(({ file }) => file.size >= MAX_UPLOAD_IMAGE_BYTES)) {
+    return errorResponse("Each photo must be smaller than 500 KB. Please choose smaller images.");
+  }
+  if (receivedFiles.reduce((total, item) => total + item.file.size, 0) > MAX_UPLOAD_TOTAL_BYTES) {
+    return errorResponse("Photos exceed the 4 MB total upload limit. Remove some photos and try again.", 413);
+  }
 
   const name = text(form.get("name"), 100);
   const mobile = text(form.get("mobile"), 10);
@@ -42,22 +69,8 @@ export async function POST(request: Request) {
     [name, mobile, area, address, rent, deposit, roomType, audience, facilities, distance, null],
   );
   const submissionId = result.rows[0].id;
-  const receivedFiles = [
-    ...form.getAll("images")
-      .filter((value): value is File => value instanceof File && value.size > 0)
-      .map((file) => ({ file, label: "Room photo" })),
-    ...form.getAll("buildingPhoto")
-      .filter((value): value is File => value instanceof File && value.size > 0)
-      .map((file) => ({ file, label: "PG building photo" })),
-  ];
   const uploadWarnings: string[] = [];
-  if (receivedFiles.length > 8) uploadWarnings.push("Only the first 8 photos were accepted.");
-  let files = receivedFiles.slice(0, 8);
-  if (files.reduce((total, item) => total + item.file.size, 0) > 4 * 1024 * 1024) {
-    uploadWarnings.push("The selected photos exceeded the upload size limit and were skipped.");
-    files = [];
-  }
-  await Promise.all(files.map(async (item, position) => {
+  await Promise.all(receivedFiles.map(async (item, position) => {
     try {
       const url = await uploadRoomImage(item.file, `submission-${submissionId}-${position}`);
       await query("INSERT INTO room_images (submission_id, blob_url, label, position) VALUES ($1, $2, $3, $4)", [
@@ -69,7 +82,7 @@ export async function POST(request: Request) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "An image could not be uploaded.";
       uploadWarnings.push(message);
-      console.error("Optional room photo upload failed:", error);
+      logRuntimeError("Optional room photo upload failed", error);
     }
   }));
   const message = [
@@ -89,3 +102,9 @@ export async function POST(request: Request) {
     warning: uploadWarnings.length ? "Your room was saved, but one or more photos could not be uploaded. You can still continue to WhatsApp." : "",
   });
 }
+
+export const POST = withApiErrorLogging(
+  "Owner submission failed",
+  "Your room could not be submitted right now. Please try again.",
+  handleOwnerSubmission,
+);

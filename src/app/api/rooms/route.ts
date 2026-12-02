@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { listPublicRooms } from "@/lib/rooms";
 import { PINNED_AREAS } from "@/lib/constants";
 import { errorResponse } from "@/lib/http";
+import { logRuntimeError } from "@/lib/errors";
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ rooms });
   } catch (error) {
-    console.error("Could not load public rooms:", error);
+    logRuntimeError("Could not load public rooms", error);
     return errorResponse("Rooms are unavailable right now. Please try again shortly.", 503);
   }
 }

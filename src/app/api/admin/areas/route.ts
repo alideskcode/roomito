@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
-import { requireAdmin, errorResponse, jsonObject } from "@/lib/http";
+import { errorResponse, jsonObject, readJsonOrNull, requireAdmin, withApiErrorLogging } from "@/lib/http";
 import { text, titleCaseArea } from "@/lib/validation";
 import { PINNED_AREAS } from "@/lib/constants";
+import { logRuntimeError } from "@/lib/errors";
 
-export async function PATCH(request: Request) {
+async function updateAdminArea(request: Request) {
   const denied = await requireAdmin();
   if (denied) return denied;
-  const body: unknown = await request.json().catch(() => null);
+  const body = await readJsonOrNull(request);
   if (!jsonObject(body)) return errorResponse("Invalid area update.");
   const id = typeof body.id === "string" ? body.id : "";
   const action = body.action;
@@ -37,6 +38,7 @@ export async function PATCH(request: Request) {
       });
       return NextResponse.json({ ok: true });
     } catch (error) {
+      logRuntimeError("Could not rename admin area", error);
       if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
         return errorResponse("An area with that name already exists. Use merge instead.", 409);
       }
@@ -65,6 +67,7 @@ export async function PATCH(request: Request) {
         await client.query("DELETE FROM areas WHERE id = $1", [source.id]);
       });
     } catch (error) {
+      logRuntimeError("Could not merge admin areas", error);
       if (error instanceof Error && error.message.startsWith("Choose two")) return errorResponse(error.message, 404);
       if (error instanceof Error && error.message.includes("cannot be merged")) return errorResponse(error.message, 409);
       throw error;
@@ -84,3 +87,9 @@ export async function PATCH(request: Request) {
   }
   return errorResponse("Choose rename, merge, pin, or delete.");
 }
+
+export const PATCH = withApiErrorLogging(
+  "Could not update admin area",
+  "The area could not be updated. Please try again.",
+  updateAdminArea,
+);

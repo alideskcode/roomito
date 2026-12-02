@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { requireAdmin, errorResponse } from "@/lib/http";
+import { errorResponse, requireAdmin, withApiErrorLogging } from "@/lib/http";
 
-export async function GET(request: Request) {
+async function getAdminData(request: Request) {
   const denied = await requireAdmin();
   if (denied) return denied;
   const params = new URL(request.url).searchParams;
@@ -15,8 +15,7 @@ export async function GET(request: Request) {
       (SELECT COUNT(*)::int FROM owner_submissions WHERE status = 'Approved') AS approved,
       (SELECT COUNT(*)::int FROM owner_submissions WHERE status = 'Cancelled') AS cancelled,
       (SELECT COUNT(*)::int FROM owner_submissions WHERE status = 'Booked') AS booked,
-      (SELECT COUNT(*)::int FROM renter_requests WHERE status = 'New') AS new_requests,
-      (SELECT COUNT(*)::int FROM users) AS users`,
+      (SELECT COUNT(*)::int FROM renter_requests WHERE status = 'New') AS new_requests`,
   );
   const like = `%${search.replace(/[%_\\]/g, "\\$&")}%`;
 
@@ -28,16 +27,6 @@ export async function GET(request: Request) {
        WHERE ($1 = '' OR status = $1) AND ($2 = '%%' OR name ILIKE $2 OR mobile ILIKE $2 OR preferred_area ILIKE $2 OR other_requirement ILIKE $2)
        ORDER BY created_at DESC LIMIT 200`,
       [status, like],
-    );
-    return NextResponse.json({ counts: counts.rows[0], items: data.rows });
-  }
-
-  if (tab === "users") {
-    const data = await query(
-      `SELECT id, name, mobile, email, role, is_blocked, created_at FROM users
-       WHERE ($1 = '%%' OR name ILIKE $1 OR mobile ILIKE $1 OR email ILIKE $1)
-       ORDER BY created_at DESC LIMIT 200`,
-      [like],
     );
     return NextResponse.json({ counts: counts.rows[0], items: data.rows });
   }
@@ -68,3 +57,9 @@ export async function GET(request: Request) {
   if (tab !== "rooms" && tab !== "submissions") return errorResponse("Unknown admin tab.", 400);
   return NextResponse.json({ counts: counts.rows[0], items: data.rows });
 }
+
+export const GET = withApiErrorLogging(
+  "Could not load admin data",
+  "Admin data is temporarily unavailable. Please try again.",
+  getAdminData,
+);

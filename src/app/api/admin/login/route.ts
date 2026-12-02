@@ -5,10 +5,10 @@ import {
   createAdminSession,
   validAdminCredentials,
   authConfigurationReady,
-  logAuthError,
 } from "@/lib/security";
-import { errorResponse, jsonObject, requireDatabase, requireSameOrigin } from "@/lib/http";
+import { errorResponse, jsonObject, readJsonOrNull, requireDatabase, requireSameOrigin } from "@/lib/http";
 import { text } from "@/lib/validation";
+import { logRuntimeError } from "@/lib/errors";
 
 export async function POST(request: Request) {
   const invalidOrigin = requireSameOrigin(request);
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
   const unavailable = requireDatabase();
   if (unavailable) return unavailable;
-  const body: unknown = await request.json().catch(() => null);
+  const body = await readJsonOrNull(request);
   if (!jsonObject(body)) return errorResponse("Enter your admin email and password.");
   if (text(typeof body.website === "string" ? body.website : null, 200)) return NextResponse.json({ ok: true });
   const email = text(typeof body.email === "string" ? body.email : null, 254);
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   await clearIdentityRateLimit("admin-login", email);
   return NextResponse.json({ ok: true, redirectTo: "/admin" }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    logAuthError("Admin login failed", error);
+    logRuntimeError("Admin login failed", error);
     return errorResponse("Admin sign in is temporarily unavailable. Please try again.", 503);
   }
 }

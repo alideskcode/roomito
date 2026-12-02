@@ -3,11 +3,12 @@ import { get } from "@vercel/blob";
 import { query } from "@/lib/db";
 import { isAdmin } from "@/lib/security";
 import { validBlobUrl } from "@/lib/images";
-import { requireDatabase } from "@/lib/http";
+import { requireDatabase, withApiErrorLogging } from "@/lib/http";
+import { logRuntimeError } from "@/lib/errors";
 
 export const runtime = "nodejs";
 
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+async function serveRoomImage(_request: Request, context: { params: Promise<{ id: string }> }) {
   const unavailable = requireDatabase();
   if (unavailable) return unavailable;
   const { id } = await context.params;
@@ -41,7 +42,13 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     },
     });
   } catch (error) {
-    console.error("Could not retrieve room image from private Blob storage:", error);
+    logRuntimeError("Could not retrieve room image from private Blob storage", error);
     return new NextResponse("Image storage could not provide this photo.", { status: 502 });
   }
 }
+
+export const GET = withApiErrorLogging(
+  "Could not serve room image",
+  "Image storage could not provide this photo.",
+  serveRoomImage,
+);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logRuntimeError } from "@/lib/errors";
 import { isAdmin } from "@/lib/security";
 
 export function errorResponse(message: string, status = 400) {
@@ -6,6 +7,30 @@ export function errorResponse(message: string, status = 400) {
     { error: message },
     { status, headers: { "Cache-Control": "no-store" } },
   );
+}
+
+export function withApiErrorLogging<TArgs extends unknown[]>(
+  context: string,
+  fallbackMessage: string,
+  handler: (...args: TArgs) => Promise<NextResponse>,
+): (...args: TArgs) => Promise<NextResponse> {
+  return async (...args) => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      logRuntimeError(context, error);
+      return errorResponse(fallbackMessage, 503);
+    }
+  };
+}
+
+export async function readJsonOrNull(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch (error) {
+    logRuntimeError("Could not parse JSON request body", error);
+    return null;
+  }
 }
 
 export function requireDatabase() {

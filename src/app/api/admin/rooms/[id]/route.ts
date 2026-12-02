@@ -1,14 +1,15 @@
 import { del } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
-import { requireAdmin, errorResponse, jsonObject } from "@/lib/http";
+import { errorResponse, jsonObject, readJsonOrNull, requireAdmin, withApiErrorLogging } from "@/lib/http";
 import { safeInteger, text, titleCaseArea } from "@/lib/validation";
+import { logRuntimeError } from "@/lib/errors";
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+async function updateAdminRoom(request: Request, context: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;
   const { id } = await context.params;
-  const body: unknown = await request.json().catch(() => null);
+  const body = await readJsonOrNull(request);
   if (!jsonObject(body)) return errorResponse("Invalid room update.");
 
   if (body.availability === "Booked" || body.availability === "Available") {
@@ -41,7 +42,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+export const PATCH = withApiErrorLogging(
+  "Could not update admin room",
+  "The room could not be updated. Please try again.",
+  updateAdminRoom,
+);
+
+async function deleteAdminRoom(_request: Request, context: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;
   const { id } = await context.params;
@@ -52,6 +59,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
       if (!deleted.rowCount) throw new Error("Room not found.");
     });
   } catch (error) {
+    logRuntimeError("Could not delete admin room", error);
     if (error instanceof Error && error.message === "Room not found.") return errorResponse(error.message, 404);
     throw error;
   }
@@ -59,8 +67,14 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     try {
       await del(image.blob_url);
     } catch (error) {
-      console.error("Could not delete room image from Blob:", error);
+      logRuntimeError("Could not delete room image from Blob", error);
     }
   }
   return NextResponse.json({ ok: true });
 }
+
+export const DELETE = withApiErrorLogging(
+  "Could not delete admin room",
+  "The room could not be deleted. Please try again.",
+  deleteAdminRoom,
+);

@@ -9,6 +9,19 @@ const pool =
   new Pool({
     connectionString: process.env.DATABASE_URL,
     max: process.env.VERCEL ? 1 : 5,
+    ssl: (() => {
+      if (!process.env.DATABASE_URL) return undefined;
+      try {
+        const hostname = new URL(process.env.DATABASE_URL).hostname.toLowerCase();
+        return hostname.endsWith(".supabase.co") || hostname.endsWith(".pooler.supabase.com")
+          ? { rejectUnauthorized: false }
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    })(),
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
   });
 
 if (process.env.NODE_ENV !== "production") globalThis.rentRoomsPool = pool;

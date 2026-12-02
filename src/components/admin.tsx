@@ -5,14 +5,16 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, ImagePlus, LogOut, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { logRuntimeError } from "@/lib/errors";
+import { compressImageUpload } from "@/lib/compress-image";
+import { MAX_UPLOAD_IMAGES, MAX_UPLOAD_TOTAL_BYTES } from "@/lib/upload-limits";
 
-type AdminTab = "submissions" | "requests" | "rooms" | "users" | "areas";
+type AdminTab = "submissions" | "requests" | "rooms" | "areas";
 type RecordItem = Record<string, unknown> & { id: string };
 const tabs: { key: AdminTab; label: string }[] = [
   { key: "submissions", label: "Room submissions" },
   { key: "requests", label: "Renter requests" },
   { key: "rooms", label: "Rooms" },
-  { key: "users", label: "Users" },
   { key: "areas", label: "Areas" },
 ];
 
@@ -23,7 +25,15 @@ async function adminFetch(url: string, method = "GET", body?: unknown) {
     headers: body && !isFormData ? { "Content-Type": "application/json" } : undefined,
     body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
   });
-  const data = await response.json().catch(() => ({ error: response.statusText || "Admin service is temporarily unavailable." }));
+  let data;
+  try {
+    data = await response.json();
+  } catch (issue) {
+    logRuntimeError("Could not read admin API response", issue);
+    throw new Error(response.status === 413
+      ? "The photos are too large to send. Remove some photos and try again."
+      : "Admin service is temporarily unavailable.");
+  }
   if (!response.ok) throw new Error(data.error || "Admin action failed.");
   return data;
 }
@@ -43,7 +53,8 @@ export function AdminLogin({ configured }: { configured: boolean }) {
         router.refresh();
       }
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : "Could not log in.");
+      logRuntimeError("Admin login form failed", issue);
+      setError(issue instanceof TypeError ? "Network error. Check your connection and try again." : issue instanceof Error ? issue.message : "Could not log in.");
     } finally {
       setBusy(false);
     }
@@ -83,7 +94,8 @@ export function AdminDashboard() {
       setItems(data.items || []);
       setCounts(data.counts || {});
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : "Could not load admin data.");
+      logRuntimeError("Admin data request failed", issue);
+      setError(issue instanceof TypeError ? "Network error. Check your connection and try again." : issue instanceof Error ? issue.message : "Could not load admin data.");
     } finally {
       setLoading(false);
     }
@@ -102,7 +114,8 @@ export function AdminDashboard() {
       setMessage(data.message || (data.roomCode ? `Approved as ${data.roomCode}.` : "Saved."));
       await load();
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : "Action failed.");
+      logRuntimeError("Admin action failed", issue);
+      setError(issue instanceof TypeError ? "Network error. Check your connection and try again." : issue instanceof Error ? issue.message : "Action failed.");
     }
   }
 
@@ -110,12 +123,19 @@ export function AdminDashboard() {
     setLogoutError("");
     try {
       const response = await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin" });
-      const result = await response.json().catch(() => ({}));
+      let result: { error?: string };
+      try {
+        result = await response.json();
+      } catch (issue) {
+        logRuntimeError("Could not read admin logout response", issue);
+        throw new Error("Admin service is temporarily unavailable.");
+      }
       if (!response.ok) throw new Error(result.error || "We couldn't complete logout. Please try again.");
       router.replace("/");
       router.refresh();
     } catch (issue) {
-      setLogoutError(issue instanceof Error ? issue.message : "We couldn't complete logout. Please try again.");
+      logRuntimeError("Admin logout request failed", issue);
+      setLogoutError(issue instanceof TypeError ? "Network error. Check your connection and try again." : issue instanceof Error ? issue.message : "We couldn't complete logout. Please try again.");
       router.refresh();
     }
   }
@@ -124,7 +144,7 @@ export function AdminDashboard() {
     <div className="admin-topbar"><div><span className="admin-kicker">RENT ROOMS DEHRADUN</span><h1>Admin dashboard</h1></div><div className="admin-top-actions"><button className="button button-light" onClick={() => void load()}><RefreshCw size={16} /> Refresh</button><button className="button button-light" onClick={logout}><LogOut size={16} /> Sign out</button></div></div>
     <div className="admin-counts">{[
       ["Pending", counts.pending], ["Approved", counts.approved], ["Cancelled", counts.cancelled],
-      ["Booked", counts.booked], ["New requests", counts.new_requests], ["Users", counts.users],
+      ["Booked", counts.booked], ["New requests", counts.new_requests],
     ].map(([label, count]) => <div className="count-card" key={label}><span>{label}</span><b>{count ?? "—"}</b></div>)}</div>
     <div className="admin-tabs" role="tablist">{tabs.map((item) => <button key={item.key} className={tab === item.key ? "active" : ""} onClick={() => { setTab(item.key); setStatus(""); }} role="tab" aria-selected={tab === item.key}>{item.label}</button>)}</div>
     <div className="admin-toolbar"><label className="admin-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${tabs.find((item) => item.key === tab)?.label.toLowerCase()}…`} /></label>
@@ -135,7 +155,6 @@ export function AdminDashboard() {
     {logoutError && <p className="admin-notice error" role="alert"><X size={16} /> {logoutError}</p>}
     {loading ? <div className="empty-state">Loading records…</div> : items.length === 0 ? <div className="empty-state"><b>Nothing here yet</b><span>Try changing your search or filter.</span></div> : <div className="admin-list">{items.map((item) => {
       if (tab === "requests") return <RequestAdminCard key={item.id} item={item} act={act} />;
-      if (tab === "users") return <UserAdminCard key={item.id} item={item} act={act} />;
       if (tab === "areas") return <AreaAdminCard key={item.id} item={item} allAreas={items} act={act} />;
       if (tab === "rooms") return <RoomAdminCard key={item.id} item={item} act={act} />;
       return <SubmissionAdminCard key={item.id} item={item} act={act} />;
@@ -171,17 +190,30 @@ function RoomAdminCard({ item, act }: { item: RecordItem; act: (url: string, met
   const [distance, setDistance] = useState(String(item.distance_geu || ""));
   const [facilities, setFacilities] = useState(Array.isArray(item.facilities) ? item.facilities.join(", ") : "");
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const images = Array.isArray(item.images) ? item.images as { id: string; label: string }[] : [];
   async function uploadPhotos(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const selected = Array.from(input.files || []);
     input.value = "";
     if (!selected.length) return;
-    const body = new FormData();
-    selected.forEach((file) => body.append("images", file));
+    setUploadError("");
     setUploading(true);
     try {
+      if (selected.length > MAX_UPLOAD_IMAGES) {
+        throw new Error(`Choose no more than ${MAX_UPLOAD_IMAGES} photos at a time.`);
+      }
+      const compressed = await Promise.all(selected.map(compressImageUpload));
+      const totalBytes = compressed.reduce((total, file) => total + file.size, 0);
+      if (totalBytes > MAX_UPLOAD_TOTAL_BYTES) {
+        throw new Error("Photos exceed the 4 MB total upload limit. Remove some photos and try again.");
+      }
+      const body = new FormData();
+      compressed.forEach((file) => body.append("images", file, file.name));
       await act(`/api/admin/rooms/${item.id}/images`, "POST", body);
+    } catch (issue) {
+      logRuntimeError("Could not prepare admin room photos", issue);
+      setUploadError(issue instanceof Error ? issue.message : "Photos could not be prepared. Please try again.");
     } finally {
       setUploading(false);
     }
@@ -191,14 +223,10 @@ function RoomAdminCard({ item, act }: { item: RecordItem; act: (url: string, met
     <div className="admin-detail-grid"><span>Owner <b>{String(item.owner_name)}</b></span><span>Address <b>{String(item.address)}</b></span><span>Type <b>{String(item.room_type)} · {String(item.audience)}</b></span></div>
     {images.length > 0 && <div className="admin-image-row">{images.map((image) => <Image key={image.id} src={`/api/images/${image.id}`} alt={image.label} width={148} height={108} unoptimized />)}</div>}
     {images.length < 8 ? <label className="upload-field"><span><ImagePlus size={17} /> Add room photos <small>({images.length}/8 uploaded)</small></span><input type="file" accept="image/*" multiple disabled={uploading} onChange={(event) => void uploadPhotos(event)} />{uploading && <small>Uploading and compressing photos…</small>}</label> : <p className="admin-muted">All 8 room photo slots are in use.</p>}
+    {uploadError && <p className="admin-notice error" role="alert">{uploadError}</p>}
     <div className="admin-edit-grid"><label>Area<input value={area} onChange={(event) => setArea(event.target.value)} /></label><label>Rent ₹<input type="number" value={rent} onChange={(event) => setRent(event.target.value)} /></label><label>Security ₹<input type="number" value={deposit} onChange={(event) => setDeposit(event.target.value)} /></label><label>Username<input value={username} onChange={(event) => setUsername(event.target.value)} /></label><label>GEU distance<input value={distance} onChange={(event) => setDistance(event.target.value)} /></label><label>Facilities (comma separated)<input value={facilities} onChange={(event) => setFacilities(event.target.value)} /></label></div>
     <div className="admin-card-actions"><button className="button button-blue" onClick={() => void act(`/api/admin/rooms/${item.id}`, "PATCH", { area, rent, deposit, username, distance, facilities: facilities.split(",").map((value) => value.trim()).filter(Boolean) })}>Save changes</button><button className="button button-light" onClick={() => void act(`/api/admin/rooms/${item.id}`, "PATCH", { availability: item.status === "Booked" ? "Available" : "Booked" })}>{item.status === "Booked" ? "Mark available" : "Mark booked"}</button><button className="button button-red" onClick={() => window.confirm("Delete this room and its photos?") && void act(`/api/admin/rooms/${item.id}`, "DELETE")}>Delete room</button></div>
   </article>;
-}
-
-function UserAdminCard({ item, act }: { item: RecordItem; act: (url: string, method: string, body?: unknown) => Promise<void> }) {
-  const blocked = Boolean(item.is_blocked);
-  return <article className="admin-card user-admin-card"><div><span className={`status-pill ${blocked ? "status-cancelled" : "status-approved"}`}>{blocked ? "Blocked" : "Active"}</span><h3>{String(item.name)}</h3><p>{String(item.email)} · {String(item.mobile)} · {String(item.role)}</p></div><button className={`button ${blocked ? "button-green" : "button-red"}`} onClick={() => void act(`/api/admin/users/${item.id}`, "PATCH", { blocked: !blocked })}>{blocked ? "Unblock user" : "Block user"}</button></article>;
 }
 
 function AreaAdminCard({ item, allAreas, act }: { item: RecordItem; allAreas: RecordItem[]; act: (url: string, method: string, body?: unknown) => Promise<void> }) {
